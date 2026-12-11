@@ -68,6 +68,42 @@ export const getLastCompletedWeekFridayHouston = () => {
   return formatDateInHouston(lastWeekFriday);
 };
 
+/**
+ * Friday that ends the business week for a calendar date.
+ * A YYYY-MM-DD value is that calendar day. Date inputs parse as UTC midnight,
+ * which is the previous evening in Houston; converting that instant with
+ * toISOString() yields Saturday, and the weekly P&L then jumps to the next Friday.
+ * Sunday–Thursday move forward to Friday. Saturday moves back to the Friday
+ * that just ended. A Date is read as the Houston calendar day.
+ * Returns YYYY-MM-DD, or null when the input is not a real date.
+ */
+export const businessWeekEndingFriday = (input) => {
+  const ymd = calendarYmd(input);
+  if (!ymd) return null;
+  const [year, month, day] = ymd.split('-').map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) {
+    return null;
+  }
+  const dow = utc.getUTCDay();
+  const delta = dow === 6 ? -1 : 5 - dow;
+  utc.setUTCDate(utc.getUTCDate() + delta);
+  const fridayMonth = String(utc.getUTCMonth() + 1).padStart(2, '0');
+  const fridayDay = String(utc.getUTCDate()).padStart(2, '0');
+  return `${utc.getUTCFullYear()}-${fridayMonth}-${fridayDay}`;
+};
+
+function calendarYmd(input) {
+  if (typeof input === 'string') {
+    const trimmed = input.trim().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+  }
+  if (input instanceof Date && !Number.isNaN(input.getTime())) {
+    return formatDateInHouston(input);
+  }
+  return null;
+}
+
 // Helper to format current time in Central Time
 export const getCurrentCentralTimeString = (format12Hour = false) => {
   const now = new Date();
