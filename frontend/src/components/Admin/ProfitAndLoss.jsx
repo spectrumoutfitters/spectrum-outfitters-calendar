@@ -1,29 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
+import { businessWeekEndingFriday } from '../../utils/helpers';
 
 const ProfitAndLoss = () => {
   const [loading, setLoading] = useState(true);
   const [pnlData, setPnlData] = useState(null);
-  const [weekEndingDate, setWeekEndingDate] = useState(() => {
-    // Default to most recent Friday (business week ends Friday)
-    const today = new Date();
-    const day = today.getDay(); // 0 = Sunday, 5 = Friday
-    let friday;
-    if (day === 5) {
-      friday = new Date(today);
-    } else if (day < 5) {
-      // If before Friday, go to this week's Friday
-      const daysToFriday = 5 - day;
-      friday = new Date(today);
-      friday.setDate(today.getDate() + daysToFriday);
-    } else {
-      // If Saturday or Sunday, go to last Friday
-      const daysToLastFriday = day - 5;
-      friday = new Date(today);
-      friday.setDate(today.getDate() - daysToLastFriday);
-    }
-    return friday.toISOString().split('T')[0];
-  });
+  const [weekEndingDate, setWeekEndingDate] = useState(() => businessWeekEndingFriday(new Date()));
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [expenseForm, setExpenseForm] = useState({
@@ -149,23 +131,8 @@ const ProfitAndLoss = () => {
   };
 
   const handleWeekChange = (date) => {
-    // Ensure it's a Friday - find the Friday of the week containing this date (business week ends Friday)
-    const selectedDate = new Date(date);
-    const day = selectedDate.getDay(); // 0 = Sunday, 5 = Friday
-    if (day === 5) {
-      // Already Friday
-      setWeekEndingDate(selectedDate.toISOString().split('T')[0]);
-    } else if (day < 5) {
-      // Before Friday, go to this week's Friday
-      const daysToFriday = 5 - day;
-      selectedDate.setDate(selectedDate.getDate() + daysToFriday);
-      setWeekEndingDate(selectedDate.toISOString().split('T')[0]);
-    } else {
-      // Saturday or Sunday, go to last Friday
-      const daysToLastFriday = day - 5;
-      selectedDate.setDate(selectedDate.getDate() - daysToLastFriday);
-      setWeekEndingDate(selectedDate.toISOString().split('T')[0]);
-    }
+    const friday = businessWeekEndingFriday(date);
+    if (friday) setWeekEndingDate(friday);
   };
 
   const handleAddExpense = () => {
