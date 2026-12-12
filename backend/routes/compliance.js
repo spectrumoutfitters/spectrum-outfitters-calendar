@@ -11,6 +11,11 @@ import {
   addDaysInHouston,
 } from '../utils/appTimezone.js';
 import { normalizePayrollDisplayName } from '../utils/payrollDedupe.js';
+import {
+  getPeriodsToGenerate,
+  openInstanceScheduleUpdate,
+  scheduleForInstance,
+} from '../utils/complianceSchedule.js';
 
 const router = express.Router();
 
@@ -23,159 +28,42 @@ function getTodayInCentral() {
   return getTodayInHouston();
 }
 
-// Calculate due date based on obligation rules
-function calculateDueDate(obligation, periodStart, periodEnd) {
-  const rules = JSON.parse(obligation.due_rule_json || '{}');
-  const endDate = new Date(periodEnd);
-  
-  if (obligation.frequency === 'monthly') {
-    // Monthly: due on specific day of following month
-    const dueDate = new Date(endDate);
-    dueDate.setMonth(dueDate.getMonth() + (rules.offset_months || 1));
-    dueDate.setDate(rules.day_of_month || obligation.due_day || 15);
-    return dueDate.toISOString().split('T')[0];
-  } else if (obligation.frequency === 'quarterly') {
-    // Quarterly: use quarter-specific due dates
-    const month = endDate.getMonth() + 1;
-    let quarter;
-    if (month <= 3) quarter = 'Q1';
-    else if (month <= 6) quarter = 'Q2';
-    else if (month <= 9) quarter = 'Q3';
-    else quarter = 'Q4';
-    
-    if (rules.quarters && rules.quarters[quarter]) {
-      const dueStr = rules.quarters[quarter].due;
-      const year = quarter === 'Q4' ? endDate.getFullYear() + 1 : endDate.getFullYear();
-      return `${year}-${dueStr}`;
-    }
-    // Fallback: last day of month after quarter
-    const dueDate = new Date(endDate);
-    dueDate.setMonth(dueDate.getMonth() + 1);
-    dueDate.setDate(0); // Last day of previous month (which is the next month's last day)
-    return dueDate.toISOString().split('T')[0];
-  } else if (obligation.frequency === 'annual') {
-    // Annual: due on specific date of following year
-    const dueYear = endDate.getFullYear() + 1;
-    const dueMonth = rules.due_month || 1;
-    const dueDay = rules.due_day || obligation.due_day || 31;
-    return `${dueYear}-${String(dueMonth).padStart(2, '0')}-${String(dueDay).padStart(2, '0')}`;
-  }
-  
-  // Default: 30 days after period end
-  const dueDate = new Date(endDate);
-  dueDate.setDate(dueDate.getDate() + 30);
-  return dueDate.toISOString().split('T')[0];
-}
-
-// Generate period label
-function getPeriodLabel(obligation, periodStart, periodEnd) {
-  const start = new Date(periodStart);
-  const end = new Date(periodEnd);
-  
-  if (obligation.frequency === 'monthly') {
-    return start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  } else if (obligation.frequency === 'quarterly') {
-    const month = end.getMonth() + 1;
-    let quarter;
-    if (month <= 3) quarter = 'Q1';
-    else if (month <= 6) quarter = 'Q2';
-    else if (month <= 9) quarter = 'Q3';
-    else quarter = 'Q4';
-    return `${quarter} ${end.getFullYear()}`;
-  } else if (obligation.frequency === 'annual') {
-    return `${end.getFullYear()}`;
-  }
-  return `${periodStart} - ${periodEnd}`;
-}
-
-// Get current and next periods for an obligation
-function getPeriodsToGenerate(obligation) {
-  const today = new Date(getTodayInCentral());
-  const periods = [];
-  
-  if (obligation.frequency === 'monthly') {
-    // Current month
-    const currentStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    const currentEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    periods.push({
-      start: currentStart.toISOString().split('T')[0],
-      end: currentEnd.toISOString().split('T')[0]
-    });
-    
-    // Previous month (might still be due)
-    const prevStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-    const prevEnd = new Date(today.getFullYear(), today.getMonth(), 0);
-    periods.push({
-      start: prevStart.toISOString().split('T')[0],
-      end: prevEnd.toISOString().split('T')[0]
-    });
-    
-    // Next month
-    const nextStart = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-    const nextEnd = new Date(today.getFullYear(), today.getMonth() + 2, 0);
-    periods.push({
-      start: nextStart.toISOString().split('T')[0],
-      end: nextEnd.toISOString().split('T')[0]
-    });
-  } else if (obligation.frequency === 'quarterly') {
-    const currentQuarter = Math.floor(today.getMonth() / 3);
-    
-    // Current quarter
-    const currentStart = new Date(today.getFullYear(), currentQuarter * 3, 1);
-    const currentEnd = new Date(today.getFullYear(), (currentQuarter + 1) * 3, 0);
-    periods.push({
-      start: currentStart.toISOString().split('T')[0],
-      end: currentEnd.toISOString().split('T')[0]
-    });
-    
-    // Previous quarter
-    const prevQuarter = currentQuarter === 0 ? 3 : currentQuarter - 1;
-    const prevYear = currentQuarter === 0 ? today.getFullYear() - 1 : today.getFullYear();
-    const prevStart = new Date(prevYear, prevQuarter * 3, 1);
-    const prevEnd = new Date(prevYear, (prevQuarter + 1) * 3, 0);
-    periods.push({
-      start: prevStart.toISOString().split('T')[0],
-      end: prevEnd.toISOString().split('T')[0]
-    });
-  } else if (obligation.frequency === 'annual') {
-    // Current year
-    const currentStart = new Date(today.getFullYear(), 0, 1);
-    const currentEnd = new Date(today.getFullYear(), 11, 31);
-    periods.push({
-      start: currentStart.toISOString().split('T')[0],
-      end: currentEnd.toISOString().split('T')[0]
-    });
-    
-    // Previous year (might still be due)
-    const prevStart = new Date(today.getFullYear() - 1, 0, 1);
-    const prevEnd = new Date(today.getFullYear() - 1, 11, 31);
-    periods.push({
-      start: prevStart.toISOString().split('T')[0],
-      end: prevEnd.toISOString().split('T')[0]
-    });
-  }
-  
-  return periods;
-}
-
 // Ensure instances exist for current/upcoming periods
+async function applyOpenInstanceSchedule(row, update) {
+  if (update.resetNotifications) {
+    await db.runAsync(
+      `UPDATE compliance_instances
+       SET due_date = ?, period_label = ?,
+           notified_due_soon = 0, notified_overdue = 0,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND status NOT IN ('paid', 'filed')`,
+      [update.dueDate, update.periodLabel, row.id]
+    );
+    return;
+  }
+  await db.runAsync(
+    `UPDATE compliance_instances
+     SET period_label = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND status NOT IN ('paid', 'filed')`,
+    [update.periodLabel, row.id]
+  );
+}
+
 async function ensureInstances(io) {
   const today = getTodayInCentral();
   const obligations = await db.allAsync(
     'SELECT * FROM compliance_obligations WHERE enabled = 1'
   );
-  
+
   for (const obligation of obligations) {
-    const periods = getPeriodsToGenerate(obligation);
-    
+    const periods = getPeriodsToGenerate(obligation, today);
+
     for (const period of periods) {
-      const dueDate = calculateDueDate(obligation, period.start, period.end);
-      const periodLabel = getPeriodLabel(obligation, period.start, period.end);
-      
-      // Insert or ignore if exists
+      const { dueDate, periodLabel } = scheduleForInstance(obligation, period.start, period.end);
+
       try {
         await db.runAsync(`
-          INSERT OR IGNORE INTO compliance_instances 
+          INSERT OR IGNORE INTO compliance_instances
           (obligation_id, period_start, period_end, period_label, due_date)
           VALUES (?, ?, ?, ?, ?)
         `, [obligation.id, period.start, period.end, periodLabel, dueDate]);
@@ -183,8 +71,28 @@ async function ensureInstances(io) {
         // Ignore duplicate errors
       }
     }
+
+    // Correct open rows already stored with a shifted due date or period name.
+    const openInstances = await db.allAsync(
+      `SELECT id, period_start, period_end, period_label, due_date, status
+       FROM compliance_instances
+       WHERE obligation_id = ? AND status NOT IN ('paid', 'filed')`,
+      [obligation.id]
+    );
+    for (const row of openInstances) {
+      let planned;
+      try {
+        planned = scheduleForInstance(obligation, row.period_start, row.period_end);
+      } catch (error) {
+        console.error('Error recalculating compliance due date:', error);
+        continue;
+      }
+      const update = openInstanceScheduleUpdate(row, planned);
+      if (!update) continue;
+      await applyOpenInstanceSchedule(row, update);
+    }
   }
-  
+
   // Update statuses and send notifications
   await updateInstanceStatuses(io);
 }
