@@ -740,9 +740,12 @@ router.post('/ai/review', async (req, res) => {
   try {
     const aiEnabled = await isAIEnabled();
     if (!aiEnabled) {
-      return res.status(400).json({ 
+      // Await the checklist. res.json stringifies a Promise as {}, and the
+      // admin page renders that object as a React child and crashes.
+      const fallback = await generateRuleBasedReview();
+      return res.status(400).json({
         error: 'AI is not configured. Set up Claude API key or local Ollama.',
-        fallback: generateRuleBasedReview(req)
+        fallback
       });
     }
     
