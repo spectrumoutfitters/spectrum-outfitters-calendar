@@ -201,8 +201,9 @@ const ComplianceCenter = () => {
       const response = await api.post('/compliance/ai/review');
       setAiReview(response.data);
     } catch (error) {
-      if (error.response?.data?.fallback) {
-        setAiReview({ review: error.response.data.fallback, isRuleBased: true });
+      const fallback = error.response?.data?.fallback;
+      if (typeof fallback === 'string') {
+        setAiReview({ review: fallback, isRuleBased: true });
       } else {
         alert('AI review failed: ' + (error.response?.data?.error || error.message));
       }
