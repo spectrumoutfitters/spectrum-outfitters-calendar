@@ -18,6 +18,7 @@ import {
   getCurrentElapsedTime
 } from '../utils/taskTimeTracking.js';
 import { sendPushToUser } from '../utils/pushNotifications.js';
+import { fetchTaskLunchBreaks } from '../utils/taskLunchBreaks.js';
 
 /**
  * Helper function to add time tracking data to a task object
@@ -223,48 +224,16 @@ router.get('/', async (req, res) => {
         breaks = [];
       }
       
-      // Get lunch breaks from time_entries that overlap with task time period
-      // Only if task has started_at (completed_at is optional for in-progress tasks)
+      // Attach each official lunch as one pause: clock-out through the next clock-in.
       if (task.started_at && task.started_by) {
         try {
-          // Use completed_at if available, otherwise use a far future date to catch all breaks
-          const taskEndTime = task.completed_at || '9999-12-31 23:59:59';
-          
-          const lunchBreaks = await db.allAsync(`
-            SELECT 
-              te.clock_out as break_start,
-              te2.clock_in as break_end,
-              te.break_minutes,
-              'Lunch break' as reason,
-              te.notes
-            FROM time_entries te
-            LEFT JOIN time_entries te2 ON 
-              te2.user_id = te.user_id 
-              AND te2.clock_in > te.clock_out
-              AND (te2.notes IS NULL OR te2.notes NOT LIKE '%Lunch break%')
-            WHERE te.user_id = ?
-              AND te.notes LIKE '%Lunch break%'
-              AND te.clock_out IS NOT NULL
-              AND te.clock_out >= ?
-              AND (te2.clock_in IS NULL OR te2.clock_in <= ?)
-            ORDER BY te.clock_out ASC
-          `, [task.started_by, task.started_at, taskEndTime]);
-          
-          // Convert lunch breaks to same format as task breaks
-          if (lunchBreaks && lunchBreaks.length > 0) {
-            lunchBreaks.forEach(lb => {
-              // Include both completed breaks (with break_end) and active breaks (without break_end)
-              if (lb.break_start) {
-                breaks.push({
-                  break_start: lb.break_start,
-                  break_end: lb.break_end || null, // null for active breaks
-                  reason: lb.reason || 'Lunch break',
-                  notes: lb.notes,
-                  user_name: task.started_by_name || 'Unknown'
-                });
-              }
-            });
-          }
+          const lunchBreaks = await fetchTaskLunchBreaks(db, {
+            userId: task.started_by,
+            startedAt: task.started_at,
+            completedAt: task.completed_at,
+            userName: task.started_by_name,
+          });
+          breaks.push(...lunchBreaks);
         } catch (lunchError) {
           // If there's an error fetching lunch breaks, just continue without them
           console.warn('Error fetching lunch breaks for task:', lunchError.message);
@@ -734,48 +703,16 @@ router.put('/:id', async (req, res) => {
       breaks = [];
     }
     
-    // Get lunch breaks from time_entries that overlap with task time period
-    // Only if task has started_at (completed_at is optional for in-progress tasks)
+    // Attach each official lunch as one pause: clock-out through the next clock-in.
     if (updatedTask.started_at && updatedTask.started_by) {
       try {
-        // Use completed_at if available, otherwise use a far future date to catch all breaks
-        const taskEndTime = updatedTask.completed_at || '9999-12-31 23:59:59';
-        
-        const lunchBreaks = await db.allAsync(`
-          SELECT 
-            te.clock_out as break_start,
-            te2.clock_in as break_end,
-            te.break_minutes,
-            'Lunch break' as reason,
-            te.notes
-          FROM time_entries te
-          LEFT JOIN time_entries te2 ON 
-            te2.user_id = te.user_id 
-            AND te2.clock_in > te.clock_out
-            AND (te2.notes IS NULL OR te2.notes NOT LIKE '%Lunch break%')
-          WHERE te.user_id = ?
-            AND te.notes LIKE '%Lunch break%'
-            AND te.clock_out IS NOT NULL
-            AND te.clock_out >= ?
-            AND (te2.clock_in IS NULL OR te2.clock_in <= ?)
-          ORDER BY te.clock_out ASC
-        `, [updatedTask.started_by, updatedTask.started_at, taskEndTime]);
-        
-        // Convert lunch breaks to same format as task breaks
-        if (lunchBreaks && lunchBreaks.length > 0) {
-          lunchBreaks.forEach(lb => {
-            // Include both completed breaks (with break_end) and active breaks (without break_end)
-            if (lb.break_start) {
-              breaks.push({
-                break_start: lb.break_start,
-                break_end: lb.break_end || null, // null for active breaks
-                reason: lb.reason || 'Lunch break',
-                notes: lb.notes,
-                user_name: updatedTask.started_by_name || 'Unknown'
-              });
-            }
-          });
-        }
+        const lunchBreaks = await fetchTaskLunchBreaks(db, {
+          userId: updatedTask.started_by,
+          startedAt: updatedTask.started_at,
+          completedAt: updatedTask.completed_at,
+          userName: updatedTask.started_by_name,
+        });
+        breaks.push(...lunchBreaks);
       } catch (lunchError) {
         console.warn('Error fetching lunch breaks for task:', lunchError.message);
       }
