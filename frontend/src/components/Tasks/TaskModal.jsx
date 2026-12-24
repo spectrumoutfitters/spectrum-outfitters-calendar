@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import TaskTimer from './TaskTimer';
 import TaskPhotos from './TaskPhotos';
 import api from '../../utils/api';
-import { formatDateTime, getPriorityColor, getCategoryColor, formatDate, toTitleCase, calculateDuration, calculateTotalDuration, calculateDurationMinutes, getDueDateColor, formatDuration } from '../../utils/helpers';
+import { formatDateTime, getPriorityColor, getCategoryColor, formatDate, toTitleCase, calculateDuration, calculateTotalDuration, calculateDurationMinutes, getDueDateColor, formatDuration, toDatetimeLocalValue, datetimeLocalToIso } from '../../utils/helpers';
 import { useAuth } from '../../contexts/AuthContext';
 import { parseISO } from 'date-fns';
 import BarcodeScannerModal from '../Inventory/BarcodeScannerModal';
@@ -135,9 +135,9 @@ const TaskModal = ({ task, onClose }) => {
           category: fullTask.category,
           due_date: fullTask.due_date,
           subtasks: fullTask.subtasks || [],
-          started_at: fullTask.started_at ? new Date(fullTask.started_at).toISOString().slice(0, 16) : '',
+          started_at: toDatetimeLocalValue(fullTask.started_at),
           started_by: fullTask.started_by || '',
-          completed_at: fullTask.completed_at ? new Date(fullTask.completed_at).toISOString().slice(0, 16) : '',
+          completed_at: toDatetimeLocalValue(fullTask.completed_at),
           completed_by: fullTask.completed_by || '',
           estimated_time_minutes: fullTask.estimated_time_minutes || ''
         });
@@ -153,9 +153,9 @@ const TaskModal = ({ task, onClose }) => {
           category: task.category,
           due_date: task.due_date,
           subtasks: task.subtasks || [],
-          started_at: task.started_at ? new Date(task.started_at).toISOString().slice(0, 16) : '',
+          started_at: toDatetimeLocalValue(task.started_at),
           started_by: task.started_by || '',
-          completed_at: task.completed_at ? new Date(task.completed_at).toISOString().slice(0, 16) : '',
+          completed_at: toDatetimeLocalValue(task.completed_at),
           completed_by: task.completed_by || '',
           estimated_time_minutes: task.estimated_time_minutes || ''
         });
@@ -204,20 +204,8 @@ const TaskModal = ({ task, onClose }) => {
       
       // Convert time tracking datetime-local strings to ISO format for backend
       if (isAdmin) {
-        if (saveData.started_at) {
-          // Convert datetime-local to ISO string
-          const startedDate = new Date(saveData.started_at);
-          saveData.started_at = startedDate.toISOString();
-        } else {
-          saveData.started_at = null;
-        }
-        
-        if (saveData.completed_at) {
-          const completedDate = new Date(saveData.completed_at);
-          saveData.completed_at = completedDate.toISOString();
-        } else {
-          saveData.completed_at = null;
-        }
+        saveData.started_at = datetimeLocalToIso(saveData.started_at);
+        saveData.completed_at = datetimeLocalToIso(saveData.completed_at);
         
         // Convert user IDs to integers or null
         saveData.started_by = saveData.started_by ? parseInt(saveData.started_by) : null;
