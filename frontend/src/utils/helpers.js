@@ -193,6 +193,26 @@ const parseDate = (dateString) => {
   }
 };
 
+/**
+ * Format a stored UTC timestamp for `<input type="datetime-local">`.
+ * The control expects local wall time with no timezone suffix.
+ */
+export const toDatetimeLocalValue = (dateString) => {
+  if (!dateString) return '';
+  const d = parseDate(dateString);
+  if (!d || Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/** Convert a datetime-local wall time back to a UTC ISO string for the API. */
+export const datetimeLocalToIso = (localValue) => {
+  if (!localValue) return null;
+  const d = new Date(localValue);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+};
+
 /** For upcoming events: "Today", "Tomorrow", or "Mon, Feb 17". */
 export const getUpcomingDayLabel = (dateString) => {
   if (!dateString || !String(dateString).match(/^\d{4}-\d{2}-\d{2}$/)) return formatDate(dateString) || '';
