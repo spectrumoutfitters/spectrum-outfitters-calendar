@@ -966,12 +966,26 @@ export async function setSyncCalendarIds(calendarIds) {
   });
 }
 
-/** Delete all schedule entries that came from Google sync. Returns number deleted. */
-export async function clearGoogleSourcedScheduleEntries() {
-  // Remove every entry from Google: by google_event_id and by source so we catch all (incl. "Unknown User" ones)
+/** True when a Google pull did not finish cleanly and local rows must be kept. */
+export function googleCalendarPullFailed(result) {
+  if (!result || result.ran !== true) return true;
+  return Array.isArray(result.errors) && result.errors.length > 0;
+}
+
+/**
+ * After a successful full pull, drop Google-linked rows the pull did not refresh.
+ * Rows created in the app keep their id/status when the pull updates last_synced_at.
+ */
+export async function removeStaleGoogleSourcedScheduleEntries(syncedAfterIso) {
+  if (!syncedAfterIso) {
+    throw new Error('syncedAfterIso is required');
+  }
+  await ensureScheduleSyncColumns();
   const result = await db.runAsync(
-    `DELETE FROM schedule_entries WHERE google_event_id IS NOT NULL OR source = ?`,
-    ['google']
+    `DELETE FROM schedule_entries
+     WHERE (google_event_id IS NOT NULL OR source = ?)
+       AND (last_synced_at IS NULL OR last_synced_at < ?)`,
+    ['google', syncedAfterIso]
   );
   return result.changes ?? 0;
 }

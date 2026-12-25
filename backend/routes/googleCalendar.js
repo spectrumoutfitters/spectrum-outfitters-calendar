@@ -10,7 +10,8 @@ import {
   listCalendars,
   setCalendarId,
   setSyncCalendarIds,
-  clearGoogleSourcedScheduleEntries
+  googleCalendarPullFailed,
+  removeStaleGoogleSourcedScheduleEntries
 } from '../utils/googleCalendarService.js';
 
 const router = express.Router();
@@ -236,12 +237,26 @@ router.put('/sync-calendars', async (req, res) => {
   }
 });
 
-// Remove all Google-synced events, then re-sync from currently selected calendars only
+// Re-sync from currently selected calendars, then drop Google-linked rows the pull did not refresh.
+// Pull first so a failed Google read cannot wipe approved time off that was already on the schedule.
 router.post('/clear-and-resync', async (req, res) => {
   req.setTimeout(120000);
   try {
-    const deleted = await clearGoogleSourcedScheduleEntries();
+    const syncStartedAt = new Date().toISOString();
     const result = await pullChangesFromGoogle({ fullSync: true });
+    if (googleCalendarPullFailed(result)) {
+      const details = result?.ran === false
+        ? (result.reason || 'not_connected')
+        : (result.errors || []).map((e) => e.message).filter(Boolean).join('; ');
+      return res.status(result?.ran === false ? 503 : 502).json({
+        error: 'Cleanup/sync failed',
+        details: details || 'Google Calendar pull did not complete',
+        deleted: 0,
+        synced: result?.processed ?? 0,
+        errors: result?.errors
+      });
+    }
+    const deleted = await removeStaleGoogleSourcedScheduleEntries(syncStartedAt);
     res.json({
       ok: true,
       deleted,
